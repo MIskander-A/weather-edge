@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Paper journal — Weather Edge{% endblock %}
+{% block content %}
+{% set s = scoring.summary %}
+
+<section class="page-head">
+  <p class="eyebrow">Paper journal</p>
+  <h1>Every forecast, <span class="serif-italic">before the outcome.</span></h1>
+  <p class="lede">
+    Immutable snapshots are written on every refresh. When an event closes, we record Polymarket’s winning
+    bracket and score the first available forecast per event. One snapshot per event is scored to avoid
+    pseudo-replication.
+  </p>
+</section>
+
+<section class="metric-grid">
+  <article class="metric-card metric-accent">
+    <span class="metric-label">Scored events</span>
+    <strong class="metric-value">{{ s.n_scored }}</strong>
+    <span class="metric-sub">{{ s.n_day_ahead }} day-ahead · {{ s.n_intraday }} intraday</span>
+  </article>
+  <article class="metric-card">
+    <span class="metric-label">Resolved events</span>
+    <strong class="metric-value">{{ s.n_resolved }}</strong>
+    <span class="metric-sub">{{ stats.events }} tracked events in journal</span>
+  </article>
+  <article class="metric-card">
+    <span class="metric-label">Model Brier</span>
+    <strong class="metric-value">{{ s.model_brier_mean|num(4) }}</strong>
+    <span class="metric-sub">lower is better · multiclass sum</span>
+  </article>
+  <article class="metric-card">
+    <span class="metric-label">Market Brier</span>
+    <strong class="metric-value">{{ s.market_brier_mean|num(4) }}</strong>
+    <span class="metric-sub">{% if s.delta_vs_market is not none %}Δ model−market {{ '%+.4f'|format(s.delta_vs_market) }}{% else %}waiting for resolutions{% endif %}</span>
+  </article>
+</section>
+
+<div class="status-banner {% if s.n_scored == 0 %}status-collecting{% else %}status-pilot{% endif %}">
+  <span class="status-dot" aria-hidden="true"></span>
+  <div class="status-copy">
+    <strong>Status: {{ s.status|replace('_', ' ') }}.</strong> {{ s.note }}
+  </div>
+  <span class="status-side">{{ stats.snapshots }} snapshots total</span>
+</div>
+
+<section class="journal-section">
+  <div class="section-head">
+    <div>
+      <p class="eyebrow">Scoreboard</p>
+      <h2>Resolved forecasts</h2>
+    </div>
+    <div class="section-meta"><a class="text-link" href="/track-record">Public track record &amp; chart →</a></div>
+  </div>
+  {% include "_score_table.html" %}
+</section>
+
+<section class="journal-section">
+  <div class="section-head">
+    <div>
+      <p class="eyebrow">Raw trail</p>
+      <h2>Recent snapshots</h2>
+    </div>
+    <div class="section-meta"><span>Newest first · last {{ history|length }} written</span></div>
+  </div>
+  {% if not history %}
+  <div class="empty-state compact"><div class="empty-mark">°</div><h3>Journal is empty.</h3><p>Run a refresh to start collecting.</p></div>
+  {% else %}
+  <div class="table-wrap card-table">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Written (UTC)</th><th>Market</th><th>Date</th><th>Lead</th>
+          <th class="numeric">Members</th><th class="numeric">Mean °F</th><th class="numeric">σ °C</th>
+          <th>Best side</th><th class="numeric">Best net</th><th class="numeric">Flags</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in history %}
+        <tr>
+          <td class="mono-muted">{{ h.fetched_at|short_dt }}</td>
+          <td>{{ h.city_name }} <span class="mono-muted">{{ h.station }}</span></td>
+          <td>{{ h.market_date|nice_date }}</td>
+          <td>{{ h.lead|replace('_', ' ') }}{% if h.observed_max_f is not none %} · {{ h.observed_max_f }}°F{% endif %}</td>
+          <td class="numeric">{{ h.member_count }}</td>
+          <td class="numeric">{{ h.mean_f }}</td>
+          <td class="numeric">{{ h.std_c|num(2) }}</td>
+          <td>{{ h.best_side or '—' }}</td>
+          <td class="numeric {{ h.best_net_edge|edge_class }}">{{ h.best_net_edge|cents }}</td>
+          <td class="numeric">{{ h.research_candidates }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
+<section class="method-note">
+  <strong>How to read the score.</strong>
+  Brier is the sum over brackets of (p − outcome)², where the winning bracket is 1 and every other is 0.
+  Market Brier uses normalized YES mids at the same snapshot. Day-ahead means the latest snapshot before
+  local midnight of the market date; intraday means the earliest snapshot on or after that midnight.
+  The first resolved events will be intraday-only because collection started during the trading day.
+</section>
+{% endblock %}

@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% block title %}Public track record — Weather Edge{% endblock %}
+{% block content %}
+{% set s = scoring.summary %}
+
+<section class="page-head record-head">
+  <p class="eyebrow">Public track record · no cherry-picks</p>
+  <h1>The record, <span class="serif-italic">including the losses.</span></h1>
+  <p class="lede">
+    Every resolved forecast stays in the journal. We score one pre-resolution snapshot per event against
+    Polymarket’s official winning bracket, and compare the model’s Brier with the market’s own odds at the
+    very same moment. No backtest is presented as a live result.
+  </p>
+</section>
+
+<div class="status-banner {% if s.n_scored == 0 %}status-collecting{% else %}status-pilot{% endif %}" role="status">
+  <span class="status-dot" aria-hidden="true"></span>
+  <div class="status-copy">
+    {% if s.n_scored == 0 %}
+      <strong>Collecting the first outcome.</strong>
+      Zero resolved forecasts so far. There is no result to claim yet — the scoreboard stays honestly empty
+      until a market actually closes and its winning bracket is recorded.
+    {% else %}
+      <strong>{{ s.n_scored }} scored event{{ '' if s.n_scored == 1 else 's' }} · {{ s.status|replace('_', ' ') }}.</strong>
+      {% if s.delta_vs_market is not none %}
+        Model Brier {{ s.model_brier_mean|num(4) }} vs market {{ s.market_brier_mean|num(4) }}
+        (Δ model − market {{ '%+.4f'|format(s.delta_vs_market) }}; negative is better for the model).
+      {% endif %}
+      {% if s.n_scored < 30 %}This is still too small a sample for a statistical claim.{% endif %}
+    {% endif %}
+  </div>
+  <span class="status-side">{{ s.n_scored }} scored · ≥30 for a pilot read</span>
+</div>
+
+<section class="metric-grid" aria-label="Track record summary">
+  <article class="metric-card metric-accent">
+    <span class="metric-label">Scored events</span>
+    <strong class="metric-value">{{ s.n_scored }}</strong>
+    <span class="metric-sub">{{ s.n_day_ahead }} day-ahead · {{ s.n_intraday }} intraday</span>
+  </article>
+  <article class="metric-card">
+    <span class="metric-label">Model Brier</span>
+    <strong class="metric-value">{{ s.model_brier_mean|num(4) }}</strong>
+    <span class="metric-sub">multiclass sum · lower is better</span>
+  </article>
+  <article class="metric-card">
+    <span class="metric-label">Market Brier</span>
+    <strong class="metric-value">{{ s.market_brier_mean|num(4) }}</strong>
+    <span class="metric-sub">normalized YES mids at the same snapshot</span>
+  </article>
+  <article class="metric-card">
+    <span class="metric-label">Δ model − market</span>
+    <strong class="metric-value {% if s.delta_vs_market is not none %}{{ 'pos' if s.delta_vs_market < 0 else 'neg' }}{% endif %}">
+      {% if s.delta_vs_market is not none %}{{ '%+.4f'|format(s.delta_vs_market) }}{% else %}—{% endif %}
+    </strong>
+    <span class="metric-sub">negative means the model has the lower Brier</span>
+  </article>
+</section>
+
+<section class="evidence-card" aria-label="Evidence progress">
+  <div class="evidence-copy">
+    <p class="eyebrow">Evidence check</p>
+    <strong>{{ s.n_scored }} / 30 minimum pilot</strong>
+    <p>
+      {% if s.n_scored < 30 %}
+        30 resolved events is the first minimum sample we will read; it is not proof. Keep collecting.
+      {% elif s.n_scored < 100 %}
+        Minimum pilot reached. Read it with wide error bars and wait for 100+ events.
+      {% else %}
+        100+ events is a meaningful start, not a guarantee. Compare calibration across weather regimes.
+      {% endif %}
+    </p>
+  </div>
+  <div class="evidence-bar" role="progressbar" aria-valuemin="0" aria-valuemax="30" aria-valuenow="{{ s.n_scored }}" aria-label="Scored events toward minimum pilot of 30">
+    <i style="width: {{ evidence_progress|round(1) }}%"></i>
+  </div>
+</section>
+
+<div class="record-grid">
+  <article class="chart-card">
+    <header class="chart-head">
+      <div>
+        <p class="eyebrow">Cumulative Brier</p>
+        <h2>Model vs market, over time</h2>
+      </div>
+      <div class="chart-legend" aria-label="Legend">
+        <span><i class="legend-line legend-line-model"></i>Model</span>
+        <span><i class="legend-line legend-line-market"></i>Market</span>
+      </div>
+    </header>
+    {% if chart.has_data %}
+    <div class="chart-wrap">
+      <svg class="chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img"
+           aria-label="Cumulative Brier score of the model and the market over resolved events. Lower is better.">
+        {% for t in chart.y_ticks %}
+        <line x1="{{ chart.left }}" x2="{{ chart.left + chart.plot_w }}" y1="{{ t.y }}" y2="{{ t.y }}" class="chart-grid-line"/>
+        <text x="{{ chart.left - 10 }}" y="{{ t.y + 4 }}" text-anchor="end" class="chart-axis">{{ t.label }}</text>
+        {% endfor %}
+        {% for t in chart.x_ticks %}
+        <text x="{{ t.x }}" y="{{ chart.height - 16 }}" text-anchor="{{ t.anchor }}" class="chart-axis chart-x-label">{{ t.label }}</text>
+        {% endfor %}
+        <line x1="{{ chart.left }}" x2="{{ chart.left + chart.plot_w }}" y1="{{ chart.baseline_y }}" y2="{{ chart.baseline_y }}" class="chart-base-line"/>
+        <path d="{{ chart.model_path }}" class="chart-line chart-line-model"/>
+        <path d="{{ chart.market_path }}" class="chart-line chart-line-market"/>
+        {% for point in chart.model_points %}
+        <g class="chart-point chart-point-model"><circle cx="{{ point.x }}" cy="{{ point.y }}" r="4.3"><title>{{ point.title }}</title></circle></g>
+        {% endfor %}
+        {% for point in chart.market_points %}
+        <g class="chart-point chart-point-market"><circle cx="{{ point.x }}" cy="{{ point.y }}" r="4.3"><title>{{ point.title }}</title></circle></g>
+        {% endfor %}
+      </svg>
+    </div>
+    <p class="chart-note">
+      Running mean over resolved events in date order. Latest mean:
+      <strong>model {{ chart.model_last|num(4) }}</strong> · <strong>market {{ chart.market_last|num(4) }}</strong>.
+      Lower is better. Points do not connect across unresolved gaps; there are {{ chart.n_points }} scored event{{ '' if chart.n_points == 1 else 's' }} here.
+    </p>
+    {% else %}
+    <div class="empty-state compact chart-empty">
+      <div class="empty-mark">∿</div>
+      <h3>The first dot arrives with the first resolution.</h3>
+      <p>Until then the public chart stays empty rather than showing a backtest as a live record. Check back after the next local-day rollover.</p>
+    </div>
+    {% endif %}
+  </article>
+
+  <aside class="record-rules">
+    <p class="eyebrow">The rules</p>
+    <h3>How we keep ourselves honest</h3>
+    <ul class="rules-list">
+      <li><strong>Every resolved event counts.</strong> One pre-resolution snapshot per event; no deleting the losers.</li>
+      <li><strong>Day-ahead:</strong> the latest snapshot taken before local midnight of the market date.</li>
+      <li><strong>Intraday:</strong> the earliest snapshot on or after that midnight when no day-ahead exists.</li>
+      <li><strong>Brier:</strong> sum over the 11 brackets of (p − outcome)²; lower is better. Market Brier uses normalized YES mids from the same snapshot.</li>
+      <li><strong>No claim before ~30 events.</strong> 100+ is a minimum pilot, not proof. Weather regimes change.</li>
+    </ul>
+    <a class="text-link" href="/journal">Inspect the raw journal →</a>
+  </aside>
+</div>
+
+<section class="journal-section">
+  <div class="section-head">
+    <div>
+      <p class="eyebrow">Scoreboard</p>
+      <h2>Resolved forecasts</h2>
+    </div>
+    <div class="section-meta"><span>One snapshot per event · {{ s.n_resolved }} resolved in journal</span></div>
+  </div>
+  {% include "_score_table.html" %}
+</section>
+
+<section class="method-note auto-check">
+  <div class="auto-check-main">
+    <strong>Outcome checks are automatic.</strong>
+    The server checks closed events hourly and recomputes the Brier score after every check. Runs are recorded,
+    including the ones that find nothing new.
+  </div>
+  {% if latest_run %}
+  <div class="auto-check-meta">
+    <span>Last check <strong>{{ latest_run.finished_at|short_dt }}</strong></span>
+    <span class="auto-status {% if latest_run.ok %}auto-ok{% else %}auto-error{% endif %}">{{ 'OK' if latest_run.ok else 'completed with errors' }}</span>
+    <span>checked {{ latest_run.summary.resolve.checked }} · resolved {{ latest_run.summary.resolve.resolved }} · scored {{ latest_run.summary.score.n_scored }}</span>
+  </div>
+  {% else %}
+  <div class="auto-check-meta"><span>No automatic check recorded yet — it will appear here after the next scheduler run.</span></div>
+  {% endif %}
+</section>
+
+<p class="page-disclaimer">
+  Past Brier scores do not guarantee future performance. This is a research record, not investment advice.
+  Weather probabilities are model estimates; markets can remain right for longer than a model can stay solvent.
+</p>
+{% endblock %}
+

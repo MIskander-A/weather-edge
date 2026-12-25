@@ -1,0 +1,284 @@
+{% extends "base.html" %}
+{% block title %}Weather Edge — PM-11 research dashboard{% endblock %}
+{% block content %}
+{% set s = scoring.summary %}
+
+<section class="hero">
+  <div class="hero-copy">
+    <p class="eyebrow">PM-11 · Prediction-market weather research</p>
+    <h1>Calibrated temperature odds,<br><span class="serif-italic">not another weather app.</span></h1>
+    <p class="lede">
+      Ensemble probabilities for Polymarket’s daily-high brackets, compared with executable
+      top-of-book prices after the estimated weather taker fee.
+    </p>
+    <div class="hero-tags">
+      <span>Open-Meteo ensemble</span>
+      <span>AWC routine METAR</span>
+      <span>Polymarket CLOB</span>
+    </div>
+  </div>
+  <aside class="hero-note" aria-label="How it works">
+    <p class="note-kicker">How the number is made</p>
+    <ol class="how-list">
+      <li><span>01</span><p><strong>Ensemble first.</strong> Every member becomes a whole-°F daily maximum using the market’s rounding rule.</p></li>
+      <li><span>02</span><p><strong>Station-aware.</strong> A preliminary bias offset adjusts the model grid to the airport METAR station.</p></li>
+      <li><span>03</span><p><strong>Price-aware.</strong> We compare the model with the ask you could actually cross, not with a decorative mid.</p></li>
+    </ol>
+  </aside>
+</section>
+
+<div class="status-banner {% if s.n_scored == 0 %}status-collecting{% else %}status-pilot{% endif %}" role="status">
+  <span class="status-dot" aria-hidden="true"></span>
+  <div class="status-copy">
+    {% if s.n_scored == 0 %}
+      <strong>Paper track record: collecting.</strong>
+      No resolved snapshots yet. The service is logging forecasts before outcomes; there is no validated edge to sell or trade.
+    {% else %}
+      <strong>Paper track record: {{ s.n_scored }} scored event{{ '' if s.n_scored == 1 else 's' }} ({{ s.status|replace('_', ' ') }}).</strong>
+      Model Brier {{ s.model_brier_mean|num(4) }} vs market {{ s.market_brier_mean|num(4) }}; lower is better.
+      {% if s.n_scored < 30 %}Sample is still too small for a statistical claim.{% endif %}
+    {% endif %}
+  </div>
+  <span class="status-side">{{ s.n_scored }} scored · {{ s.n_resolved }} resolved</span>
+</div>
+
+<section class="metric-grid" aria-label="Journal summary">
+  <article class="metric-card metric-accent">
+    <span class="metric-label">Scored forecasts</span>
+    <strong class="metric-value">{{ s.n_scored }}</strong>
+    <span class="metric-sub">Need ≥30 resolved events for a pilot read</span>
+  </article>
+  <article class="metric-card">
+    <span class="metric-label">Journal snapshots</span>
+    <strong class="metric-value">{{ stats.snapshots }}</strong>
+    <span class="metric-sub">{{ stats.events }} tracked event{{ '' if stats.events == 1 else 's' }}</span>
+  </article>
+  <article class="metric-card">
+    <span class="metric-label">Ensemble members</span>
+    <strong class="metric-value">{{ first_model_members or '—' }}</strong>
+    <span class="metric-sub">{% for name, count in first_model_counts.items() %}{{ name }} {{ count }}{% if not loop.last %} · {% endif %}{% else %}waiting for first refresh{% endfor %}</span>
+  </article>
+  <article class="metric-card">
+    <span class="metric-label">On the board</span>
+    <strong class="metric-value">{{ snapshots|length }}</strong>
+    <span class="metric-sub">{{ city_count }} station{{ '' if city_count == 1 else 's' }} · last refresh {{ stats.last_fetch|short_dt }}</span>
+  </article>
+</section>
+
+<section class="board" id="board">
+  <div class="section-head">
+    <div>
+      <p class="eyebrow">Live paper board</p>
+      <h2>Temperature brackets, side by side</h2>
+    </div>
+    <div class="section-meta">
+      <span><i class="legend-dot legend-model"></i>Model probability</span>
+      <span><i class="legend-dot legend-market"></i>Executable market</span>
+    </div>
+  </div>
+
+  {% if not snapshots %}
+  <div class="empty-state">
+    <div class="empty-mark">°</div>
+    <h3>No paper snapshots yet.</h3>
+    <p>Run <code>python -m weather_edge refresh</code> to pull live Polymarket weather brackets, the Open-Meteo ensemble and routine METAR observations.</p>
+  </div>
+  {% endif %}
+
+  {% for snap in snapshots %}
+  {% set ev = snap.event %}
+  {% set ds = snap.distribution %}
+  {% set sm = snap.summary %}
+  {% set obs = snap.observations %}
+  {% set cal = snap.calibration %}
+  <article class="market-card" id="{{ ev.slug }}">
+    <header class="market-head">
+      <div class="market-title-wrap">
+        <div class="station-tile" aria-hidden="true">{{ ev.station[:3] }}</div>
+        <div>
+          <p class="market-kicker">
+            {% if ds.lead == 'intraday' and ds.observed_floor_applied %}Intraday · observation-aware{% else %}Day ahead · ensemble{% endif %}
+          </p>
+          <h3>{{ ev.city_name }} <span class="date-sep">·</span> {{ ev.market_date|nice_date }}</h3>
+          <p class="station-line">
+            {{ ev.station }} station · {{ ev.timezone }} ·
+            <a href="{{ ev.polymarket_url }}" target="_blank" rel="noopener">Polymarket ↗</a>
+          </p>
+        </div>
+      </div>
+      <div class="market-pills">
+        {% if ds.lead == 'intraday' and ds.observed_floor_applied %}
+          <span class="pill pill-live"><i class="live-dot"></i>Live · max so far {{ obs.observed_max_f }}°F</span>
+        {% elif ds.lead == 'intraday' %}
+          <span class="pill pill-warn">Intraday · no observation</span>
+        {% else %}
+          <span class="pill">Day ahead</span>
+        {% endif %}
+        <span class="pill">{{ ds.n_members }} members</span>
+      </div>
+    </header>
+
+    <div class="market-facts">
+      <div class="fact fact-mode">
+        <span class="fact-label">Consensus bracket</span>
+        <strong>{{ snap.view.mode_label }}</strong>
+        <em>{{ snap.view.mode_probability|pct }}</em>
+      </div>
+      <div class="fact">
+        <span class="fact-label">Ensemble mean</span>
+        <strong>{{ ds.mean_f }}°F</strong>
+        <em>median {{ ds.q50_c|num(1) }}°C · range {{ ds.min_c|num(1) }}–{{ ds.max_c|num(1) }}°C</em>
+      </div>
+      <div class="fact">
+        <span class="fact-label">Spread σ</span>
+        <strong>{{ ds.std_c|num(2) }}°C</strong>
+        <em>{{ ds.lead == 'intraday' and 'with observed floor' or 'member dispersion' }}</em>
+      </div>
+      <div class="fact">
+        <span class="fact-label">Station calibration</span>
+        <strong>{% if cal.n_days_observed %}{{ cal.n_days_observed }} days{% else %}not fitted{% endif %}</strong>
+        <em>{% if cal.n_days_observed %}preliminary offset · {{ cal.generated_at|short_dt }}{% else %}no historical fit yet{% endif %}</em>
+      </div>
+    </div>
+
+    {% if obs.error %}
+    <div class="inline-warning">METAR unavailable for this snapshot: {{ obs.error }}</div>
+    {% endif %}
+
+    <div class="table-wrap">
+      <table class="odds-table">
+        <thead>
+          <tr>
+            <th scope="col">Bracket</th>
+            <th scope="col">Model probability</th>
+            <th scope="col">Market YES <span class="th-sub">bid / ask</span></th>
+            <th scope="col" class="numeric">Buy YES net</th>
+            <th scope="col" class="numeric">Buy NO net</th>
+            <th scope="col">Research flag</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for b in snap.brackets %}
+          {% set sig = b.signal %}
+          <tr class="{% if b.market_id == snap.view.mode_market_id %}is-mode{% endif %}{% if b.market_id == snap.view.best_market_id %} is-best{% endif %}">
+            <td>
+              <span class="bracket-label">{{ b.label }}</span>
+              {% if b.market_id == snap.view.mode_market_id %}<span class="row-tag">model mode</span>{% endif %}
+            </td>
+            <td>
+              <div class="prob-cell">
+                <span class="prob-number">{{ b.model_probability|pct }}</span>
+                <span class="prob-bar" aria-hidden="true"><i style="width: {{ (b.model_probability * 100)|round(1) }}%"></i></span>
+              </div>
+            </td>
+            <td>
+              <div class="quote-cell">
+                <span class="quote-mid">{% if b.market.mid_yes is not none %}{{ b.market.mid_yes|cents(false) }}{% else %}—{% endif %}</span>
+                <span class="quote-sub">
+                  {% if b.market.yes.best_bid is not none and b.market.yes.best_ask is not none %}
+                    {{ b.market.yes.best_bid|cents(false) }} / {{ b.market.yes.best_ask|cents(false) }}
+                  {% elif b.market.yes.best_ask is not none %}
+                    ask {{ b.market.yes.best_ask|cents(false) }}
+                  {% else %}
+                    no two-sided quote
+                  {% endif %}
+                </span>
+              </div>
+            </td>
+            <td class="numeric edge-cell {{ sig.yes.net_edge|edge_class if sig.yes else 'flat' }}">
+              {% if sig.yes %}{{ sig.yes.net_edge|cents }}{% else %}<span class="dash">—</span>{% endif %}
+            </td>
+            <td class="numeric edge-cell {{ sig.no.net_edge|edge_class if sig.no else 'flat' }}">
+              {% if sig.no %}{{ sig.no.net_edge|cents }}{% else %}<span class="dash">—</span>{% endif %}
+            </td>
+            <td>
+              {% if sig.research_flag %}
+                <span class="flag flag-candidate">candidate</span>
+              {% else %}
+                <span class="flag-empty">—</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <footer class="market-foot">
+      <div class="best-line">
+        {% if sm.best_net_edge is not none %}
+          <span class="foot-kicker">Best top-of-book net edge</span>
+          <strong class="{{ sm.best_net_edge|edge_class }}">{{ sm.best_net_edge|cents }}</strong>
+          <span class="best-detail">BUY {{ sm.best_side }} · {{ sm.best_bracket_label }} · entry {{ sm.best_entry_price|cents(false) }}</span>
+          {% if sm.best_top_size is not none %}<span class="best-detail">top size {{ sm.best_top_size|num(0) }} sh</span>{% endif %}
+        {% else %}
+          <span class="foot-kicker">No executable two-sided top-of-book quote</span>
+        {% endif %}
+      </div>
+      <div class="foot-meta">
+        <span>{{ sm.research_candidates }} research flag{{ '' if sm.research_candidates == 1 else 's' }}</span>
+        <span>·</span>
+        <span>snapshot {{ snap.fetched_at|short_dt }}</span>
+        <span>·</span>
+        <span title="{{ snap.orderbook_source }}">{{ snap.orderbook_source }}</span>
+      </div>
+    </footer>
+  </article>
+  {% endfor %}
+</section>
+
+<section class="methodology" id="methodology">
+  <div class="section-head">
+    <div>
+      <p class="eyebrow">Methodology, not magic</p>
+      <h2>What the model knows — and what it does not</h2>
+    </div>
+  </div>
+  <div class="method-grid">
+    <article class="method-card">
+      <span class="method-num">01</span>
+      <h3>Ensemble → bracket</h3>
+      <p>
+        Open-Meteo returns individual trajectories for GFS, ECMWF, ICON and GEM. Each member’s local daily
+        maximum is converted to whole °F with exact half-up rounding, then mapped to the Polymarket bracket.
+        Probabilities are member frequencies; they are not a guarantee of the outcome.
+      </p>
+    </article>
+    <article class="method-card">
+      <span class="method-num">02</span>
+      <h3>Observation-aware intraday</h3>
+      <p>
+        For today’s market, the highest routine METAR temperature so far is a hard floor. Each member uses
+        max(observed, remaining hourly forecast + station bias). SPECI reports are excluded, matching the
+        market’s written resolution rules. Future dates use a full-day ensemble.
+      </p>
+    </article>
+    <article class="method-card">
+      <span class="method-num">03</span>
+      <h3>Station bias, honestly labelled</h3>
+      <p>
+        Grid temperature is not airport temperature. We estimate a preliminary additive °C offset from up to
+        30 recent complete local days of archived Open-Meteo forecasts versus IEM routine ASOS/METAR daily
+        maxima. This is <strong>not yet a walk-forward, point-in-time validated calibration</strong>.
+      </p>
+    </article>
+    <article class="method-card">
+      <span class="method-num">04</span>
+      <h3>Executable edge, after fees</h3>
+      <p>
+        Edge uses the actual top-of-book taker ask for YES and for NO separately. Estimated fee per share is
+        <code>0.01 × p × (1 − p)</code> for Polymarket weather markets, charged in USDC. We ignore size beyond
+        the top level, gas/bridging, queue position and fill probability; a displayed edge is not a fill.
+      </p>
+    </article>
+  </div>
+  <div class="method-note">
+    <strong>Research flag is a heuristic, not a signal to trade.</strong>
+    A bracket is flagged when its best net edge is ≥ {{ thresholds.min_edge|cents(false) }} and at least {{ thresholds.min_top_size|num(0) }} shares
+    are available at the best ask. For a NO-side flag we also require
+    ensemble spread σ ≥ {{ thresholds.min_std_no_c }}°C and NO ask between {{ thresholds.no_price_min|cents(false) }} and {{ thresholds.no_price_max|cents(false) }}.
+    These thresholds come from the PM-11 case study and have not been validated on this service’s own live record.
+    The journal has {{ s.n_scored }} scored event{{ '' if s.n_scored == 1 else 's' }} — no edge claim yet.
+  </div>
+</section>
+{% endblock %}
