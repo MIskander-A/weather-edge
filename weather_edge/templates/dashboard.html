@@ -65,11 +65,21 @@
   </article>
 </section>
 
-<section class="board" id="board">
+<nav class="board-tabs" aria-label="Market status sections">
+  <a class="board-tab is-active" href="#active-board">
+    Active markets <span class="tab-count">{{ snapshots|length }}</span>
+  </a>
+  <a class="board-tab" href="#completed">
+    Completed outcomes <span class="tab-count">{{ completed_count }}</span>
+  </a>
+  <span class="board-tabs-note">Forecasts are paper-only · one scored snapshot per resolved event</span>
+</nav>
+
+<section class="board" id="active-board">
   <div class="section-head">
     <div>
-      <p class="eyebrow">Live paper board</p>
-      <h2>Temperature brackets, side by side</h2>
+      <p class="eyebrow">Active · latest paper snapshots</p>
+      <h2>Open temperature brackets, side by side</h2>
     </div>
     <div class="section-meta">
       <span><i class="legend-dot legend-model"></i>Model probability</span>
@@ -78,11 +88,19 @@
   </div>
 
   {% if not snapshots %}
+  {% if completed %}
+  <div class="empty-state">
+    <div class="empty-mark">✓</div>
+    <h3>No active markets right now.</h3>
+    <p>The last events have already resolved. See the <a href="#completed">completed outcomes</a> below, or check back after the next refresh for the next trading day.</p>
+  </div>
+  {% else %}
   <div class="empty-state">
     <div class="empty-mark">°</div>
     <h3>No paper snapshots yet.</h3>
     <p>Run <code>python -m weather_edge refresh</code> to pull live Polymarket weather brackets, the Open-Meteo ensemble and routine METAR observations.</p>
   </div>
+  {% endif %}
   {% endif %}
 
   {% for snap in snapshots %}
@@ -225,6 +243,68 @@
     </footer>
   </article>
   {% endfor %}
+</section>
+
+<section class="completed-board" id="completed">
+  <div class="section-head">
+    <div>
+      <p class="eyebrow">Completed outcomes · no cherry-picks</p>
+      <h2>Resolved forecasts</h2>
+    </div>
+    <div class="section-meta">
+      <span>{{ completed|length }} scored · newest first</span>
+      <a class="text-link" href="/track-record">Full public track record &amp; chart →</a>
+    </div>
+  </div>
+
+  {% if not completed %}
+  <div class="empty-state compact">
+    <div class="empty-mark">∅</div>
+    <h3>No resolved outcomes yet.</h3>
+    <p>Forecasts stay open until Polymarket records the winning bracket. Each result will appear here and in the public track record.</p>
+  </div>
+  {% else %}
+  <div class="table-wrap card-table completed-table-wrap">
+    <table class="data-table completed-table">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>City</th>
+          <th>Cohort</th>
+          <th>Winning bracket</th>
+          <th class="numeric">Model P(winner)</th>
+          <th class="numeric">Market P(winner)</th>
+          <th class="numeric">Model Brier</th>
+          <th class="numeric">Market Brier</th>
+          <th class="numeric">Δ model − market</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in completed %}
+        <tr>
+          <td>{{ row.market_date|nice_date }}</td>
+          <td>{{ row.city_name }} <span class="mono-muted">{{ row.station }}</span></td>
+          <td><span class="pill pill-small">{{ row.cohort|replace('_', ' ') }}</span></td>
+          <td><strong class="completed-winner">{{ row.winning_bracket or '—' }}</strong></td>
+          <td class="numeric">{{ row.model_winner_probability|pct }}</td>
+          <td class="numeric">{{ row.market_winner_probability|pct }}</td>
+          <td class="numeric">{{ row.model_brier|num(4) }}</td>
+          <td class="numeric">{{ row.market_brier|num(4) }}</td>
+          <td class="numeric completed-delta {{ row.brier_class }}">
+            {% if row.brier_delta is not none %}{{ '%+.4f'|format(row.brier_delta) }}{% else %}—{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="table-note">
+    Brier is summed across all 11 brackets; lower is better. Δ = model Brier − market Brier: negative means
+    the model was closer, positive means the market was. One pre-resolution snapshot per event is scored.
+    The first completed event{{ '' if completed|length == 1 else 's were' }}{% if completed|length == 1 %} was{% endif %}
+    intraday only because collection began during the trading day; read the small sample with caution.
+  </p>
+  {% endif %}
 </section>
 
 <section class="methodology" id="methodology">

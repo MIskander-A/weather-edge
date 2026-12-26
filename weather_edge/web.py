@@ -16,6 +16,7 @@ from .service import score as score_service
 from .storage import (
     get_latest_job_run,
     get_recent_job_runs,
+    get_resolutions,
     get_snapshots_for_event,
     init_db,
     latest_snapshots,
@@ -243,8 +244,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def dashboard_context(request: Request) -> dict:
         stats = snapshot_stats(settings.db_path)
-        snaps = [_view_snapshot(p) for p in latest_snapshots(settings.db_path)]
-        snaps.sort(
+        resolutions = get_resolutions(settings.db_path)
+        all_latest = latest_snapshots(settings.db_path)
+        # A resolved market is no longer "live"; keep it in the Completed
+        # outcomes section instead of showing stale board quotes as active.
+        active_snaps = [
+            _view_snapshot(payload)
+            for payload in all_latest
+            if payload["event"]["slug"] not in resolutions
+        ]
+        active_snaps.sort(
             key=lambda p: (
                 0 if p["distribution"]["lead"] == "intraday" else 1,
                 p["event"]["market_date"],
@@ -252,12 +261,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         )
         scoring = score_service(settings)
+        completed: list[dict] = []
+        for row in reversed(scoring["rows"]):
+            item = dict(row)
+            if row.get("model_brier") is not None and row.get("market_brier") is not None:
+                delta = float(row["model_brier"]) - float(row["market_brier"])
+                item["brier_delta"] = delta
+                item["brier_class"] = "pos" if delta < 0 else "neg" if delta > 0 else "flat"
+            else:
+                item["brier_delta"] = None
+                item["brier_class"] = "flat"
+            completed.append(item)
         calibration = load_calibration(settings.calibration_path)
-        first = snaps[0] if snaps else None
+        first = active_snaps[0] if active_snaps else None
         return {
             "request": request,
             "now_utc": utc_now().isoformat().replace("+00:00", "Z"),
-            "snapshots": snaps,
+            "snapshots": active_snaps,
+            "completed": completed,
+            "completed_count": len(resolutions),
             "stats": stats,
             "scoring": scoring,
             "thresholds": {
@@ -270,7 +292,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "calibration_generated_at": calibration.get("generated_at"),
             "first_model_members": first["forecast"]["member_count"] if first else None,
             "first_model_counts": first["forecast"]["model_counts"] if first else {},
-            "city_count": len({p["event"]["station"] for p in snaps}),
+            "city_count": len({p["event"]["station"] for p in active_snaps}),
             "active_nav": "dashboard",
         }
 
@@ -346,10 +368,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/snapshots")
     def api_snapshots():
         snaps = latest_snapshots(settings.db_path)
+        resolutions = get_resolutions(settings.db_path)
+        active_count = sum(
+            1 for payload in snaps if payload["event"]["slug"] not in resolutions
+        )
         return JSONResponse(
             {
                 "generated_at": utc_now().isoformat().replace("+00:00", "Z"),
                 "count": len(snaps),
+                "active_count": active_count,
+                "resolved_count": len(resolutions),
                 "snapshots": snaps,
             }
         )

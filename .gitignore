@@ -9,6 +9,7 @@ data/*.sqlite3-*
 data/cache/
 site/
 ideas_catalog.md
+docs/OFFER.md
 tests/.test_*
 tests/tmp*/
 tests/probe*/

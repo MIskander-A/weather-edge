@@ -426,6 +426,58 @@ h2 { font-size: 35px; line-height: 1.12; margin-bottom: 0; }
 .auto-error { background: var(--amber-soft); color: var(--amber); border: 1px solid var(--amber-line); }
 .page-disclaimer { margin: 20px 0 0; color: #859188; font-size: 10.5px; line-height: 1.65; }
 
+.board-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 24px;
+  padding: 5px;
+  width: fit-content;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 253, 247, 0.62);
+}
+.board-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  color: #617168;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+.board-tab:hover { color: var(--ink); background: #f2eee2; }
+.board-tab.is-active { color: #fffdf7; background: var(--accent); box-shadow: 0 6px 14px -8px rgba(11, 107, 91, 0.75); }
+.board-tab.is-active:hover { color: #fffdf7; background: #095e50; }
+.tab-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 21px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(11, 107, 91, 0.1);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+.board-tab.is-active .tab-count { background: rgba(255, 253, 247, 0.18); color: #fffdf7; }
+.board-tabs-note { padding: 0 12px 0 8px; color: #8b968d; font-size: 10.5px; }
+
+.completed-board { margin-top: 8px; scroll-margin-top: 92px; }
+#active-board { scroll-margin-top: 92px; }
+.completed-table-wrap { overflow-x: auto; }
+.completed-winner { color: #263e34; font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.completed-delta { font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.table-note { margin: 11px 2px 0; color: #7c8a81; font-size: 11px; line-height: 1.65; }
+
 @media (max-width: 1060px) {
   .hero { grid-template-columns: 1fr; gap: 25px; padding-top: 8px; }
   .hero-note { max-width: 650px; }
@@ -463,6 +515,9 @@ h2 { font-size: 35px; line-height: 1.12; margin-bottom: 0; }
   .chart-head { flex-wrap: wrap; gap: 8px; }
   .chart-head h2 { font-size: 26px; }
   .auto-check-meta { justify-content: flex-start; white-space: normal; }
+  .board-tabs { border-radius: 16px; width: 100%; }
+  .board-tabs-note { flex: 1 1 100%; padding: 2px 9px 5px; }
+  .board-tab { padding: 7px 11px; font-size: 11px; }
   .page-head h1 { margin-bottom: 12px; }
   .site-footer { margin-top: 42px; padding: 22px 17px 26px; }
   .footer-inner { font-size: 10.5px; }

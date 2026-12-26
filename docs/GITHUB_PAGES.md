@@ -93,8 +93,9 @@ GitHub Desktop: **Add local repository** → выбрать эту папку �
 ## Шаг 3. Включи GitHub Pages и права Actions
 
 1. В репозитории: **Settings → Pages → Build and deployment → Source → GitHub Actions**.
-   Workflow использует `actions/configure-pages` с `enablement: true`, но если автозапуск не сработал —
-   выбери источник вручную.
+   Это нужно выбрать вручную: `GITHUB_TOKEN` workflow не может включить Pages сам, и шаг
+   `Configure GitHub Pages` падает, пока источник не выбран. В репозитории
+   `MIskander-A/weather-edge` Pages уже включён, сайт работает.
 2. **Settings → Actions → General → Workflow permissions** → **Read and write permissions**.
    Это нужно, чтобы workflow мог коммитить `data/pages.sqlite3` обратно в `main`.
 3. При первом push открой вкладку **Actions**. Если деплой не начался автоматически, открой

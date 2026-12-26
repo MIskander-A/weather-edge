@@ -1,5 +1,6 @@
 import json
 import unittest
+from copy import deepcopy
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -206,6 +207,63 @@ class WebTests(unittest.TestCase):
         self.assertEqual(api["last_run"]["summary"]["resolve"]["resolved"], 1)
         health = self.client.get("/health").json()
         self.assertEqual(health["last_housekeeping"]["n_scored"], 1)
+
+    def test_dashboard_moves_resolved_event_out_of_active_board(self):
+        resolved = sample_payload()
+        insert_snapshot(self.settings.db_path, resolved)
+        active = deepcopy(sample_payload())
+        active["event"]["slug"] = "highest-temperature-in-chicago-on-december-27-2026"
+        active["event"]["title"] = "Highest temperature in Chicago on December 27?"
+        active["event"]["city_key"] = "chicago"
+        active["event"]["city_name"] = "Chicago"
+        active["event"]["station"] = "KORD"
+        active["event"]["market_date"] = "2026-12-27"
+        insert_snapshot(self.settings.db_path, active)
+        upsert_resolution(
+            self.settings.db_path,
+            event_slug=resolved["event"]["slug"],
+            resolved_at="2026-12-27T14:00:00Z",
+            winning_market_id="a",
+            winning_bracket="44°F to 45°F",
+            outcomes={"a": 1, "b": 0},
+        )
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        html = response.text
+        self.assertEqual(html.count('class="market-card"'), 1)
+        self.assertIn("Chicago", html)
+        self.assertIn("Buy YES net", html)
+        self.assertIn("Completed outcomes", html)
+        self.assertIn("Resolved forecasts", html)
+        self.assertIn("44°F to 45°F", html)
+        self.assertNotIn("No active markets right now.", html)
+        api = self.client.get("/api/snapshots").json()
+        self.assertEqual(api["count"], 2)
+        self.assertEqual(api["active_count"], 1)
+        self.assertEqual(api["resolved_count"], 1)
+
+    def test_dashboard_only_resolved_shows_completed_not_stale_quotes(self):
+        payload = sample_payload()
+        insert_snapshot(self.settings.db_path, payload)
+        upsert_resolution(
+            self.settings.db_path,
+            event_slug=payload["event"]["slug"],
+            resolved_at="2026-12-27T14:00:00Z",
+            winning_market_id="a",
+            winning_bracket="44°F to 45°F",
+            outcomes={"a": 1, "b": 0},
+        )
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        html = response.text
+        self.assertEqual(html.count('class="market-card"'), 0)
+        self.assertIn("No active markets right now.", html)
+        self.assertIn("Resolved forecasts", html)
+        self.assertIn("44°F to 45°F", html)
+        self.assertNotIn("Buy YES net", html)
+        api = self.client.get("/api/snapshots").json()
+        self.assertEqual(api["active_count"], 0)
+        self.assertEqual(api["resolved_count"], 1)
 
 
 if __name__ == "__main__":
