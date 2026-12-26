@@ -1,4 +1,4 @@
-# Weather Edge — MVP сервиса вероятностей погодных рынков (PM-11)
+# Weather Edge — MVP сервиса вероятностей погодных рынков
 
 > **Research only · paper only · no orders · no custody · no performance guarantee.**
 >
@@ -8,21 +8,6 @@
 сравнивает их с исполнимой ценой YES/NO в стакане CLOB с учётом комиссии и сохраняет каждый
 прогноз в журнал **до** разрешения рынка. Всё работает в paper-режиме: ключей кошелька,
 подписи ордеров или отправки сделок в коде нет.
-
-## Статус на 2026-12-25 13:02 UTC
-
-- **18 живых событий** на доске: 6 городов × сегодня / завтра / послезавтра.
-- **6 станций:** KLGA (NYC), KORD (Chicago), KMIA (Miami), KAUS (Austin), KDAL (Dallas), KLAX (Los Angeles).
-- **123 участника ансамбля** в текущем ответе: GFS 31, ECMWF 51, ICON 40, GEM 1.
-- **Предварительная калибровка** по 30 завершённым локальным дням для каждой из 6 станций.
-- **8 «research flags»** по эвристике из PM-11 на первом снапшоте. Это только объекты для проверки, не сделки.
-- **0 разрешённых исходов** в журнале → **0 scored forecasts**. Утверждать, что edge подтверждён, нельзя.
-
-Первый снапшот уже показывает, почему такой сервис требует дисциплины: например, для NYC на 26 декабря
-модель давала **48,8%** на бакет 44–45°F при YES ask **2,3¢** (верх стакана ≈65 акций, net edge ≈+46,5¢),
-а рынок в тот же момент оценивал 48–49°F в ≈65,5¢. Независимый прогноз NWS на тот момент был «high near 46°F».
-Это может быть реальное расхождение, устаревшая котировка, ошибка модели или тонкий стакан. **Пока журнал
-не наберёт резолвы, мы не знаем, что именно.** Все цифры в дашборде — артефакт модели, а не рекомендация.
 
 ## Что уже работает
 
@@ -48,48 +33,6 @@
 - FastAPI-дашборд, JSON API, CLI, фоновый refresh-scheduler и отдельный resolve/score scheduler.
 - 39 unit-тестов: округление, бакеты, METAR, ансамбль, комиссии, edge, storage, web, график, resolve/score/housekeeping, compact и static links.
 
-## Быстрый старт
-
-Требуется Python 3.11+ (проверено на 3.13) и зависимости из `pyproject.toml`.
-
-```powershell
-# из корня проекта
-python -m pip install -e .
-
-# 1) Необязательно, но полезно: предварительная калибровка станций (≈15–40 с, без платных API)
-python -m weather_edge fit-calibration --days 30
-
-# 2) Снять живой paper-снапшот (никаких ордеров)
-python -m weather_edge refresh
-
-# 3) Запустить дашборд; serve сам сделает initial refresh, затем refresh каждые 30 минут
-#    и автоматический resolve/score каждые 60 минут
-python -m weather_edge serve --port 8000
-```
-
-В этой сессии дашборд уже запущен локально на **http://127.0.0.1:8765** (без публичного доступа).
-`serve` без `--skip-initial-refresh` запишет ещё один снапшот; можно запускать повторно. При старте
-он также выполняет первичную проверку резолвов и запускает два фоновых потока:
-refresh (по умолчанию каждые 30 минут) и housekeeping (по умолчанию каждые 60 минут).
-Интервалы задаются `--refresh-minutes` и `--resolve-minutes` или переменными окружения.
-
-Другие команды:
-
-```powershell
-python -m weather_edge snapshot          # компактная таблица последних прогнозов
-python -m weather_edge resolve           # записать официальные резолвы закрытых событий
-python -m weather_edge score             # Brier модели vs рынка по разрешённым событиям
-python -m weather_edge housekeeping      # один автоматический цикл: resolve + score + запись job_run
-python -m weather_edge compact           # сжать журнал для git-backed Pages (score не меняется)
-python -m weather_edge export-static --output site  # статический сайт для GitHub Pages
-python -m unittest discover -s tests     # 39 тестов
-```
-
-Полезные переменные окружения перечислены в [.env.example](.env.example). Основные:
-`WEATHER_EDGE_CITIES`, `WEATHER_EDGE_DB`, `WEATHER_EDGE_CALIBRATION`, `WEATHER_EDGE_REFRESH_MINUTES`,
-`WEATHER_EDGE_RESOLVE_MINUTES`,
-`WEATHER_EDGE_MIN_EDGE`, `WEATHER_EDGE_MIN_STD_NO_C`, `WEATHER_EDGE_NO_PRICE_MIN/MAX`,
-`WEATHER_EDGE_MIN_TOP_SIZE`.
 
 ### API дашборда
 
@@ -106,29 +49,6 @@ python -m unittest discover -s tests     # 39 тестов
 
 Сервер не содержит эндпоинтов записи, исполнения сделок или работы с ключами.
 
-### Публикация через GitHub Pages — без VPS и хостинга
-
-В репозитории лежит готовый workflow `.github/workflows/pages.yml`. На **публичном** GitHub-репозитории
-он бесплатно:
-
-1. запускается по push в `main`, вручную (`workflow_dispatch`) и по cron **`15 */3 * * *`** (каждые 3 часа по UTC);
-2. выполняет `refresh` → `housekeeping` → `compact` для `data/pages.sqlite3`;
-3. делает `export-static` и коммитит компактный журнал обратно в `main`, чтобы история и резолвы не терялись между запусками;
-4. деплоит содержимое `site/` на GitHub Pages.
-
-Пользователи видят **статический сайт**: `index.html`, `track-record.html`, `journal.html` и JSON-файлы.
-Процесс FastAPI на сервере не нужен. Ссылки после деплоя:
-`https://<username>.github.io/<repo>/`, `…/track-record.html`, `…/journal.html`.
-
-Пошаговая инструкция, настройка прав Actions и типичные ошибки — в
-[docs/GITHUB_PAGES.md](docs/GITHUB_PAGES.md). Коротко: создай пустой **public** репозиторий, запушь проект
-в ветку `main` (локальный git и первый коммит уже готовы), в Settings → Pages выбери Source **GitHub Actions**, при необходимости разреши
-Workflow permissions **Read and write** и запусти workflow вручную из вкладки Actions.
-
-Ограничения Pages: обновление не real-time (cron GitHub Actions может задерживаться), нет авторизации,
-платежей и серверных алертов; для бесплатного Pages репозиторий должен быть публичным. Для платного
-продукта с подпиской позже понадобится backend/платёжный провайдер, но для текущего публичного
-трек-рекорда Pages достаточно.
 
 ## Методика
 
@@ -239,8 +159,6 @@ hindcast с фиксированным временем доступности �
 
 - **Нет Kalshi.** Публичный Kalshi API вернул HTTP 403 из этой среды; адаптер не включён. Только Polymarket.
 - **Нет торговли.** Нет кошелька, ордеров, custody, автоматического исполнения.
-- **Нет подписок, биллинга, Telegram-алертов, авторизации и внешнего хостинга.** Страница `/track-record`
-  реализована, но сервер пока локальный (`127.0.0.1`) и без auth; это следующий слой продукта.
 - **Нет доказанного edge.** 30-дневный bias — предварительный; point-in-time валидации нет. Рынок может
   быть прав, а модель — нет. Большие расхождения на тонких книгах часто являются шумом/устаревшими котировками.
 - **Только daily-high Polymarket.** Low-temperature события и другие форматы не обрабатываются.
